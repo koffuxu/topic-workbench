@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Topic workbench v1.2 CLI. Python 3.9+, standard library only."""
+"""Topic workbench v1.3 CLI. Python 3.9+, standard library only."""
 
 import argparse
 import json
@@ -7,9 +7,11 @@ import os
 import re
 import stat
 import sys
+import time
+from http.client import HTTPException
 from pathlib import Path
 from urllib import error, parse, request
-from uuid import UUID
+from uuid import UUID, uuid4
 
 
 class NoRedirect(request.HTTPRedirectHandler):
@@ -50,14 +52,17 @@ class API:
         self.preview = preview
         self.opener = request.build_opener(NoRedirect())
 
-    def call(self, path, method="GET", body=None, **params):
+    def call(self, path, method="GET", body=None, *, request_id=None, **params):
         url = path + (
             "?" + parse.urlencode({k: v for k, v in params.items() if v is not None})
             if params
             else ""
         )
         if method != "GET" and self.preview:
-            return {"dry_run": True, "method": method, "path": url, "body": body}
+            preview = {"dry_run": True, "method": method, "path": url, "body": body}
+            if request_id:
+                preview["idempotency_key"] = request_id
+            return preview
         data = json.dumps(body).encode() if body is not None else None
         req = request.Request(
             self.base + "/" + url,
@@ -65,25 +70,47 @@ class API:
             {
                 "X-API-Key": credentials(),
                 "Content-Type": "application/json",
-                "User-Agent": "topic-workbench/1.2",
+                "X-Workbench-Surface": "cli",
+                "User-Agent": "topic-workbench/1.3",
             },
             method=method,
         )
-        try:
-            with self.opener.open(req, timeout=20) as resp:
-                return json.load(resp)
-        except error.HTTPError as exc:
+        if request_id:
+            req.add_header("Idempotency-Key", request_id)
+        read = method == "GET" or path.endswith("/preview")
+        for delay in (0, 0.25, 0.75) if method == "GET" else (0,):
+            if delay:
+                time.sleep(delay)
             try:
-                detail = json.load(exc).get("detail")
-            except (ValueError, AttributeError):
-                detail = None
-            if isinstance(detail, list):
-                detail = [
-                    {"field": e.get("loc"), "message": e.get("msg")}
-                    for e in detail
-                    if isinstance(e, dict)
-                ]
-            raise ValueError(f"HTTP {exc.code} {detail or '请求被拒绝'}") from None
+                with self.opener.open(req, timeout=20) as resp:
+                    return json.load(resp)
+            except error.HTTPError as exc:
+                with exc:
+                    if exc.code < 500 and exc.code != 408:
+                        self.http_error(exc)
+                    reason = f"HTTP {exc.code}"
+            except (HTTPException, OSError, ValueError) as exc:
+                reason = type(exc).__name__
+        if read:
+            raise ValueError(f"读取失败（{reason}），可稍后重试")
+        hint = f"；本次 --idempotency-key {request_id}" if request_id else ""
+        raise ValueError(
+            f"写入结果未知（{reason}），先回读发布队列、记录或配置确认，不要盲重试{hint}"
+        )
+
+    @staticmethod
+    def http_error(exc):
+        try:
+            detail = json.load(exc).get("detail")
+        except (ValueError, AttributeError, HTTPException, OSError):
+            detail = None
+        if isinstance(detail, list):
+            detail = [
+                {"field": e.get("loc"), "message": e.get("msg")}
+                for e in detail
+                if isinstance(e, dict)
+            ]
+        raise ValueError(f"HTTP {exc.code} {detail or '请求被拒绝'}") from None
 
     def channel(self, channel):
         # Fetch the revision first. A competing edit after this read yields 409.
@@ -124,8 +151,11 @@ def arguments():
     cmd = commands(parser)
     for name in ("whoami", "counts", "tags", "options", "funnel"):
         cmd(name)
+    cmd(
+        "policy", help="查询有效入库策略及版本（read，限栏 Key 必传 --channel）"
+    ).add_argument("--channel", type=slug)
     ch = commands(cmd("channel"))
-    ch("list")
+    ch("list").add_argument("--brief", action="store_true")
     ch("get").add_argument("id", type=slug)
     for op in ("create", "update"):
         p = ch(op)
@@ -151,7 +181,9 @@ def arguments():
 
     for view in ("pool", "raw", "favorites", "records", "watch"):
         filters(commands(cmd(view))("list"))
-    filters(cmd("recommend"), True)
+    recommend = cmd("recommend")
+    filters(recommend, True)
+    recommend.add_argument("--include-queued", action="store_true")
     queue = commands(cmd("queue"))
     filters(queue("list"))
     for action in ("next", "claim"):
@@ -172,13 +204,26 @@ def arguments():
     commands(cmd("material"))("get").add_argument("id", type=UUID)
     intake = cmd("intake")
     intake.add_argument("--channel", type=slug, required=True)
-    intake.add_argument("--mode", choices=["save", "queue"], required=True)
+    intake.add_argument(
+        "--mode",
+        choices=["save", "queue"],
+        default="save",
+        help="默认收藏，queue 受核实和入库策略约束，先用 policy --channel ID 查询",
+    )
+    intake.add_argument("--source-tier", choices=["manual", "delegated", "agent"])
+    intake.add_argument("--source-verified", action="store_true", default=None)
     intake.add_argument("--url", required=True)
+    intake.add_argument("--raw-id", type=lambda v: str(UUID(v)))
     intake.add_argument("--title", required=True)
     intake.add_argument("--source-url")
-    intake.add_argument("--note")
+    intake.add_argument("--note", help="已整理的多行备注，或使用下列分项")
+    intake.add_argument("--summary", help="中文事实摘要，至少 8 字")
+    intake.add_argument("--evidence", help="中文依据，至少 4 字")
+    intake.add_argument("--angle", help="入队必填，中文切入点至少 6 字")
+    intake.add_argument("--verify", help="待核实事项")
     intake.add_argument("--article", type=Path)
     intake.add_argument("--due")
+    intake.add_argument("--idempotency-key", type=UUID)
     sources = commands(cmd("sources"))
     sources("list")
     sources("create").add_argument("--file", type=Path, required=True)
@@ -203,9 +248,26 @@ def run(a):
     action = getattr(a, "action", None)
     if c in ("whoami", "counts", "tags", "options", "funnel"):
         return call("channels" if c == "counts" else c)
+    if c == "policy":
+        return (
+            call("intake-policy", channel=a.channel)
+            if a.channel
+            else call("intake-policy")
+        )
     if c == "channel":
         if action == "list":
-            return call("catalog")
+            if not a.brief:
+                return call("catalog")
+            rows = call("catalog", brief="true")
+            # Older servers ignore the query parameter.
+            fields = ("channel", "name", "enabled", "production", "available")
+            return [
+                dict(
+                    {k: r[k] for k in fields if k in r},
+                    stock=r.get("stock", r.get("rules", {}).get("stock")),
+                )
+                for r in rows
+            ]
         if action == "get":
             return api.channel(a.id)
         if a.id in ("common", "other"):
@@ -249,6 +311,7 @@ def run(a):
             q=a.q,
             tag=a.tag,
             offset=a.offset,
+            include_queued="true" if c == "recommend" and a.include_queued else None,
         )
     if c in ("topic", "material"):
         return call(f"{c}s/{a.id}")
@@ -269,22 +332,58 @@ def run(a):
     if c == "intake":
         body = {
             k: getattr(a, k)
-            for k in ("channel", "title", "url", "source_url", "note", "due", "mode")
+            for k in (
+                "channel",
+                "title",
+                "url",
+                "source_url",
+                "note",
+                "due",
+                "mode",
+                "raw_id",
+                "source_tier",
+                "source_verified",
+            )
             if getattr(a, k) is not None
         }
+        if any([a.summary, a.evidence, a.angle, a.verify]):
+            if a.note:
+                raise ValueError("请在 --note 和分项参数中选择一种")
+            if not a.summary or not a.evidence or (a.mode == "queue" and not a.angle):
+                raise ValueError("需要 --summary 和 --evidence，入队还需要 --angle")
+            body["note"] = "\n".join(
+                f"{k}：{v.strip()}"
+                for k, v in [
+                    ("摘要", a.summary),
+                    ("依据", a.evidence),
+                    ("角度", a.angle),
+                    ("待核实", a.verify),
+                ]
+                if v
+            )
         if a.article:
             body["article"] = a.article.read_text(encoding="utf-8")
-        result = call("intake", "POST", body)
+        key = str(a.idempotency_key or uuid4())
+        result = call("intake", "POST", body, request_id=key)
+        result["idempotency_key"] = key
         if not a.dry_run:
+            if result["result"] == "quota":
+                return result
             if result["result"] in ("blocked", "published_or_recorded"):
                 raise ValueError(f"不能重复提交 {result}")
-            result["verified"] = (
-                call("topics/" + str(result["id"]))
-                if a.mode == "queue"
-                else call(
-                    "materials/" + result["raw_id"], channel=a.channel, mode="save"
+            try:
+                result["verified"] = (
+                    call("topics/" + str(result["id"]))
+                    if result.get("state") != "material" and a.mode == "queue"
+                    else call(
+                        "materials/" + result["raw_id"], channel=a.channel, mode="save"
+                    )
                 )
-            )
+            except ValueError as exc:
+                ref = result.get("id") or result["raw_id"]
+                raise ValueError(
+                    f"已收到入库响应 {result['result']}，回读 {ref} 失败，勿重复提交。幂等键 {key}。{exc}"
+                ) from None
         return result
     if c == "sources":
         if action == "list":

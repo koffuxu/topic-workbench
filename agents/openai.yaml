@@ -1,4 +1,4 @@
 interface:
   display_name: "内容选题工作台"
-  short_description: "发现和配置栏目，筛选公共素材，管理选题队列与制作回执"
+  short_description: "发现和配置栏目，筛选公共素材，管理发布队列与制作回执"
   default_prompt: "使用 $topic-workbench 检查我的权限和栏目，按栏目规则整理今天值得关注的选题。"

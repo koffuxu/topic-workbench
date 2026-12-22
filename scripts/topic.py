@@ -191,6 +191,13 @@ def arguments():
         p.add_argument("--channel", type=slug, required=True)
         if action == "claim":
             p.add_argument("--expected", required=True, type=int)
+    for action in ("review", "review-status"):
+        p=queue(action)
+        p.add_argument("--channel",type=slug,required=True)
+        p.add_argument("--raw-id",type=UUID,required=True)
+        if action=="review":
+            p.add_argument("--verified",action="store_true",required=True,help="仅在按栏目制作准入规则核实后确认")
+            p.add_argument("--evidence-file",type=Path,required=True,help="核实结论及公开证据链接")
     for action in ("complete", "fail", "pause", "resume", "remove", "top", "edit"):
         p = queue(action)
         p.add_argument("id", type=int)
@@ -316,6 +323,10 @@ def run(a):
     if c in ("topic", "material"):
         return call(f"{c}s/{a.id}")
     if c == "queue":
+        if action == "review-status":
+            return call(f"queue-review/{a.channel}/{a.raw_id}")
+        if action == "review":
+            return call("queue-review","PUT",dict(channel=a.channel,raw_id=str(a.raw_id),verified=a.verified,evidence=a.evidence_file.read_text(encoding="utf-8")))
         if action == "next":
             return call(f"queue/{a.channel}/next")
         if action == "claim":

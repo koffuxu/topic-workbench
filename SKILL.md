@@ -15,13 +15,15 @@ description: 通过内容选题工作台的 REST API 查询素材库和选题库
 
 ## 处理选题
 
-### 素材库（raw）→ 选题库（pool）→ 发布队列（queue）
+### 信源 → 素材库（raw）→ 选题库（pool）→ 发布队列（queue）
+
+全局素材准入启用时，新外部信源采集先进入待审区，通过后才出现在素材库。`options` 可读取全局公共素材、分类和限额；`channel get ID` 获取栏目专属分类、整理和 `queue_prompt`。严格 AI 分类启用时关键词只筛候选，模型未通过前不自动入选题库；已有人工明确选入不受影响。
 
 完成 whoami 和栏目发现后，用 `python3 scripts/topic.py policy --channel ID` 查询当前入库策略和版本。需要 read，限栏 Key 必须指定获授权栏目。「AI 配置 → 选题策略」下的「入选题库规则」管理投稿加分和自主 Agent 每栏每日新增选题上限，超额仍可登记素材。「入队列规则」中的「分层投稿直入队列」为 save 时，分层投稿一律先收藏。verified 仍须满足原有核实条件，自主采集始终先收藏。旧非编辑投稿、pick、自动补库和对标改写另按各自规则处理。旧服务不支持查询时，以入库回读为准。
 
 1. **素材库 raw**。后端定时采集 RSS 和资讯源，Agent 手动 intake 也会登记素材。系统按栏目关键词、加分词、排除词及时效权重打分分类，最低分与配额控制精选。Agent 用 `raw list` 只读筛选全量线索，用 `recommend --channel ID` 看栏目推荐。限定栏目 Key 须传栏目。
 2. **选题库 pool**。Agent 先筛后入。核实出处、栏目定位与可展开角度，查 publications 和 `records list --channel ID`。同一事件只收一条，其他来源写进依据。重写单行中文标题，备注写事实、证据与未核实项。用 `intake --mode save` 收藏，已有素材传 `--raw-id` 和原链接。`pool list` 是分栏目的后备库存，含系统每日精选。用户手动或明确指令代办默认收藏，加分按当前入库策略计算。
-3. **发布队列 queue**。Agent 获授权维护库存时，对比当前可领取数 available 与目标 stock，低于目标时按缺口挑入已核实选题，足量默认收藏，时效特别强才插队。用 `pick` 从已有素材直接入队，带 raw_id 和链接。用户明确要求时也可 `intake --mode queue`，先核实查重，未核实则收藏并标明原因。服务端自动补库按自动排队数计算缺口，手动任务不占该目标。due 是最早可领取日。Agent 用 `queue next` 预览、领取制作，经用户授权发布后回写真实回执，records 供选题库查重。
+3. **发布队列 queue**。Agent 获授权维护库存时，对比当前可领取数 available 与目标 stock，低于目标时按缺口挑入已核实选题，足量默认收藏，时效特别强才插队。用 `pick` 从已有素材入队，带 raw_id 和链接。若栏目 `queue_prompt` 非空，必须先执行提示词要求的真实外部核实、查重，使用 `queue review --channel ID --raw-id UUID --verified --evidence-file FILE` 记录核实结论和公开证据链接（或在 pick JSON 中传 `source_verified:true` 与 `verification`）。不可仅凭 AI 草稿或待核查清单自称完成核实；不满足条件仍留选题库。 `queue review-status` 可只读核对；审核记录本身不触发制作或发布。用户明确要求时也可 `intake --mode queue`，先核实查重，未核实则收藏并标明原因。服务端自动补库按自动排队数计算缺口，手动任务不占该目标。due 是最早可领取日。Agent 用 `queue next` 预览、领取制作，经用户授权发布后回写真实回执，records 供选题库查重。
 
 按[来源与投稿约定](references/commands.md#阅读入库与整理)传来源层级。不要为获取加分冒充用户，勿将未核实的事项标为已核实。按回读状态区分收藏、入队、重复、阻止和超额。422 时按字段修正，确认失败后换新幂等键。不要提交密钥或私人提示词。
 

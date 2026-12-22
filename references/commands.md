@@ -30,6 +30,9 @@ intake 自动生成 UUID 并通过 Idempotency-Key 请求头发送。可预先�
   "keywords": ["AI 教学", "智能教学", "AI 课堂"],
   "exclude": ["培训广告"],
   "boost": ["实测", "试点"],
+  "prompt": "有明确的 AI 教育实践或研究成果",
+  "require_ai_match": true,
+  "queue_prompt": "核实原始报告、实证范围和关键信息，记录证据链接",
   "featured_daily": 8,
   "featured_min": 70,
   "stock": 0
@@ -47,7 +50,7 @@ python3 scripts/topic.py channel update ai-education --expected "$UPDATED_AT" --
 
 - `--dry-run` 放在命令前，显示即将发送的请求体。更新命令会先读取现有配置。预览可能展示原文，妥善处理输出。
 - `--preview` 由服务器按草案扫描素材库，展示最多 60 条匹配样本，返回匹配理由和得分。不会保存草案、触发采集或调用模型。使用已有的有效分类结果。每日精选还受阈值与配额限制。
-- 新版预览返回扫描数 scanned、匹配总数 matched、未匹配原因计数 unmatched_reasons。每条未匹配只记一项，包含 disabled（栏目关闭）、manual_override（人工标注未选此栏）、excluded（排除词）、ai_rejected（有效分类否决）、no_keyword（无关键词或标签命中）。零计数省略。扫描数等于匹配数加未匹配数。
+- 新版预览返回扫描数 scanned、匹配总数 matched、未匹配原因计数 unmatched_reasons。每条未匹配只记一项，包含 disabled（栏目关闭）、manual_override（人工标注未选此栏）、excluded（排除词）、ai_rejected（有效分类否决）、ai_pending（严格模式等待分类）、no_keyword（无关键词或标签命中）。零计数省略。扫描数等于匹配数加未匹配数。
 - 新增需要不限栏目的 manage。ID 以小写字母开头，只能含小写字母、数字或连字符，最多 48 位。common 和 other 为保留名。更新使用上次审阅的 config.updated_at 作为 UPDATED_AT。未指定字段保留。制作开关用 `--production` 或 `--no-production`，停用用 `--no-enabled`。
 
 ## 阅读、入库与整理
@@ -99,7 +102,15 @@ python3 scripts/topic.py labels "$RAW_ID" --file labels.json
 
 新版工作台的栏目推荐默认只列待选素材。用 `recommend --channel ID --include-queued` 同时查看已入队的推荐，`topic_state=queued` 表示已入队。对 `topic_state=removed` 的素材，明确获准恢复后用 `queue resume TOPIC_ID` 恢复原排期，使用返回的 `topic_id`。旧服务可能忽略筛选参数。
 
-每页最多 60 条，offset 每次加 60。用 raw_id 标识素材，用数字 id 标识发布队列任务。pick.json 传 channel、raw_id、title、url、body 和可选 due。due 使用北京时间日期 YYYY-MM-DD。GitHub 使用仓库主页 URL。mark 支持 favorite、ignored、clear。labels.json 应同时提供 channels 和 tags，省略或 null 恢复对应的自动分类，空数组表示手动清空。标签和收藏影响整个工作空间，需要不限栏目的 curate。
+每页最多 60 条，offset 每次加 60。用 raw_id 标识素材，用数字 id 标识发布队列任务。pick.json 传 channel、raw_id、title、url、body 和可选 due。栏目 `queue_prompt` 非空时，先按规则查历史、核实事实及原始来源，传 `source_verified: true`、`verification: "核实结论 https://example.org/source"`，或先单独记录核实通过：
+
+```sh
+python3 scripts/topic.py queue review-status --channel ai-education --raw-id "$RAW_ID"
+python3 scripts/topic.py --dry-run queue review --channel ai-education --raw-id "$RAW_ID" --verified --evidence-file evidence.md
+python3 scripts/topic.py queue review --channel ai-education --raw-id "$RAW_ID" --verified --evidence-file evidence.md
+```
+
+单独审核保留在选题库，自动补库使用当前规则的有效审核记录；规则或原始素材内容改变后需重新核实。不得对尚未核实事项填写通过。due 使用北京时间日期 YYYY-MM-DD。GitHub 使用仓库主页 URL。mark 支持 favorite、ignored、clear。labels.json 应同时提供 channels 和 tags，省略或 null 恢复对应的自动分类，空数组表示手动清空。标签和收藏影响整个工作空间，需要不限栏目的 curate。
 
 ## 信源与对标
 
@@ -143,7 +154,7 @@ python3 scripts/topic.py queue complete "$ID" --detail-file receipt.txt
 
 **入队列规则（pool → queue）**
 
-「分层投稿直入队列」queue_mode 只管后续分层投稿。save 要求先收藏，verified 允许符合核实条件的手动与受托投稿直接入队。自主 Agent 始终先收藏。旧非编辑投稿省略来源层级时走 legacy，编辑省略时按 manual。legacy、已有素材 pick、自动补库和对标改写不受该开关限制。现有队列不变。
+「分层投稿直入队列」queue_mode 只管后续分层投稿。save 要求先收藏，verified 允许符合核实条件的手动与受托投稿直接入队。自主 Agent 始终先收藏。旧非编辑投稿省略来源层级时走 legacy，编辑省略时按 manual。legacy、已有素材 pick、自动补库和对标改写不受这一共用开关限制，但均遵循栏目配置的制作准入规则。现有队列不变。
 
 **创作者偏好与学习**
 

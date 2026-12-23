@@ -122,9 +122,26 @@ python3 scripts/topic.py watch list --channel ai-education
 python3 scripts/topic.py subscribe --file watch.json
 ```
 
-- source.json 示例为 `{"name":"教学观察","kind":"feed","url":"https://example.org/rss","channel":"ai-education","interval_hours":24}`。新增支持 feed 和 page。更新是完整替换，请从当前值生成完整文件，保留启用状态、权重、归档和过滤词。channel 为空表示公域。
+- source.json 示例为 `{"name":"教学观察","kind":"feed","url":"https://example.org/rss","channel":"ai-education","interval_hours":24}`。新增支持 `feed`、`page` 和 `agent`（其中 `agent` 信源配合下方统一 `collectors` 调度，如 `{"name":"抖音搜索","kind":"agent","url":"https://www.douyin.com","channel":"ai-business","interval_hours":12}`）。更新是完整替换，请从当前值生成完整文件，保留启用状态、权重、归档和过滤词。channel 为空表示公域。
 - watch.json 示例为 `{"channel":"ai-education","kind":"single","url":"https://example.org/article","hours":24}`。subscribe 只新增，benchmark 可更新同一链接的对标设置。
 - `tags` 查看标签，`rename-tag --file change.json` 传 source、target 和 merge，明确授权合并后才设置 merge 为 true。
+
+## Agent 采集（统一信源调度）
+
+需要本机执行、登录态或自定义脚本的定时采集，通过统一控制面接入工作台，配置与接入规范见 [Agent 信源接入指南](collector-onboarding.md)。
+
+```sh
+python3 scripts/topic.py collectors list
+python3 scripts/topic.py collectors node-create --file node.json
+python3 scripts/topic.py collectors node-update macmini --file node.json
+python3 scripts/topic.py collectors task-save "$SOURCE_ID" --file task.json
+python3 scripts/topic.py collectors task-run "$SOURCE_ID"
+python3 scripts/topic.py collectors runs "$SOURCE_ID"
+```
+
+- `collectors list` 返回已注册节点（含动态上报的 `capabilities`）、已有任务及尚未绑定任务的 `kind="agent"` 候选信源。
+- `node.json` 示例：`{"name":"macmini","actor":"key/macmini","enabled":true}`。
+- `task.json` 示例：`{"source_id":1805,"node":"macmini","adapter":"douyin-search","targets":["00后 AI 卖了"],"interval_hours":12,"schedule_hours":[2,14],"minute":30,"enabled":true,"revision":null}`；更新已有任务时传入 `collectors list` 返回的当前 `revision`。
 
 ## 制作与回执
 

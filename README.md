@@ -4,7 +4,7 @@
 
 ## 快速安装
 
-把整个仓库安装到 Agent 的技能目录中，保持目录名为 `topic-workbench`。以下命令在支持 `~/.agents/skills` 的环境中安装 main 分支的 v1.3 CLI，其他客户端可自行指定 `SKILLS_DIR`。
+把整个仓库安装到 Agent 的技能目录中，保持目录名为 `topic-workbench`。以下命令在支持 `~/.agents/skills` 的环境中安装 main 分支的 v1.4 CLI，其他客户端可自行指定 `SKILLS_DIR`。
 
 ```sh
 SKILLS_DIR="${SKILLS_DIR:-$HOME/.agents/skills}"
@@ -58,4 +58,4 @@ python3 scripts/topic.py channel list --brief
 python3 scripts/topic.py --dry-run channel create ai-education --name "AI 教育"
 ```
 
-[Agent 操作指南](SKILL.md) · [命令和输入文件示例](references/commands.md) · [版本下载](https://github.com/koffuxu/topic-workbench/releases)
+[Agent 操作指南](SKILL.md) · [命令和输入文件示例](references/commands.md) · [Agent 信源接入指南](references/collector-onboarding.md) · [版本下载](https://github.com/koffuxu/topic-workbench/releases)

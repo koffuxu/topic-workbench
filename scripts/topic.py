@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Topic workbench v1.3 CLI. Python 3.9+, standard library only."""
+"""Topic workbench v1.4 CLI. Python 3.9+, standard library only."""
 
 import argparse
 import json
@@ -71,7 +71,7 @@ class API:
                 "X-API-Key": credentials(),
                 "Content-Type": "application/json",
                 "X-Workbench-Surface": "cli",
-                "User-Agent": "topic-workbench/1.3",
+                "User-Agent": "topic-workbench/1.4",
             },
             method=method,
         )
@@ -237,6 +237,17 @@ def arguments():
     update = sources("update")
     update.add_argument("id", type=int)
     update.add_argument("--file", type=Path, required=True)
+    collectors = commands(cmd("collectors"))
+    collectors("list")
+    collectors("node-create").add_argument("--file", type=Path, required=True)
+    node_up = collectors("node-update")
+    node_up.add_argument("name")
+    node_up.add_argument("--file", type=Path, required=True)
+    task_save = collectors("task-save")
+    task_save.add_argument("id", type=int)
+    task_save.add_argument("--file", type=Path, required=True)
+    collectors("task-run").add_argument("id", type=int)
+    collectors("runs").add_argument("id", type=int)
     for name in ("pick", "subscribe", "benchmark", "rename-tag"):
         cmd(name).add_argument("--file", type=Path, required=True)
     labels = cmd("labels")
@@ -402,6 +413,18 @@ def run(a):
         if action == "create":
             return call("sources", "POST", read_json(a.file))
         return call("sources/" + str(a.id), "PUT", read_json(a.file))
+    if c == "collectors":
+        if action == "list":
+            return call("collectors")
+        if action == "node-create":
+            return call("collectors/nodes", "POST", read_json(a.file))
+        if action == "node-update":
+            return call("collectors/nodes/" + str(a.name), "PUT", read_json(a.file))
+        if action == "task-save":
+            return call("collectors/tasks/" + str(a.id), "PUT", read_json(a.file))
+        if action == "task-run":
+            return call(f"collectors/tasks/{a.id}/run", "POST", {})
+        return call(f"collectors/tasks/{a.id}/runs")
     if c in ("labels", "mark"):
         return call(
             f"materials/{a.id}/{c}",

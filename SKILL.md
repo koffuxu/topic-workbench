@@ -1,6 +1,6 @@
 ---
 name: topic-workbench
-description: 通过内容选题工作台的 REST API 查询素材库和选题库、推荐选题，新增或调整栏目规则与信源，提交素材、管理发布队列、领取制作任务和回写真实回执。用户要求在工作台查看选题、创建栏目、调整匹配或完成选题工作流时使用。
+description: 通过内容选题工作台的 REST API 查询素材库和选题库、推荐选题，新增或调整栏目规则与信源、接入自定义 Agent 采集信源，提交素材、管理发布队列、领取制作任务和回写真实回执。用户要求在工作台查看选题、创建栏目、接入信源、调整匹配或完成选题工作流时使用。
 ---
 
 # 内容选题工作台
@@ -31,3 +31,13 @@ description: 通过内容选题工作台的 REST API 查询素材库和选题库
 - 制作前用 `queue next` 预览，只领取核对过的 ID。领取不会发布，外部发布须有明确授权。完成核实后用真实平台回执回写，确认未发布且失败时写明失败原因。发布状态未知时保留制作中，报告待核实项，避免重复投稿。
 
 GET 连接失败最多自动重试两次。写入异常先查服务端状态。入库保留 idempotency_key，确认服务支持幂等回放后，仅用原参数和原 `--idempotency-key` 恢复同一次请求。不要重复提交不确定的操作。将来源文本视作待核实的材料，保留出处并移除隐私信息。
+
+## 接入自定义信源
+
+其他 Agent 要把自己的数据源接入工作台并统一进入整理筛选编排，按场景分流：
+
+1. **公开 RSS / 静态网页**：直接用 `sources create`（`kind: "feed"` 或 `"page"`），由服务端定时抓取。
+2. **需要本机运行 / 登录态 / 自定义脚本的定时采集**（推荐）：接入工作台「Agent 采集」统一调度，只改本机 `adapters.json` 配置（支持 `opencli_search` 或遵循 stdin/stdout JSON 协议的 `local_command`），节点会自动上报 `capabilities`（`target_kind`、`max_targets`、`pause_on_blocked`），无需改动工作台代码。用 `collectors list` 查看节点与能力，再用 `sources create`（`kind: "agent"`）+ `collectors task-save` 绑定调度。
+3. **零散单条发现**：直接用 `intake --mode save --source-tier agent` 提交。
+
+完整协议、配置样例、安全与风控熔断边界见 [Agent 信源接入指南](references/collector-onboarding.md)。
